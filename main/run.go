@@ -97,6 +97,7 @@ func executeRun(cmd *base.Command, args []string) {
 		os.Exit(-1)
 	}
 	defer server.Close()
+	trackConnections(server)
 
 	// Explicitly triggering GC to remove garbage from config loading.
 	runtime.GC()

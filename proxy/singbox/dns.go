@@ -5,12 +5,13 @@ import (
 	goerrors "errors"
 	"net"
 	"net/netip"
-	"reflect"
+	"runtime"
 	"strings"
 	"sync/atomic"
 
 	mDNS "github.com/miekg/dns"
 	"github.com/sagernet/sing-box/adapter"
+	C "github.com/sagernet/sing-box/constant"
 	boxDNS "github.com/sagernet/sing-box/dns"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
@@ -74,6 +75,9 @@ func systemLookup(ctx context.Context, domain string, ipv6 bool) ([]netip.Addr, 
 		}
 		return nil, 0, err
 	}
+	for i, address := range addresses {
+		addresses[i] = address.Unmap()
+	}
 	return addresses, 0, nil
 }
 
@@ -133,44 +137,87 @@ func registerResolvers(registry *boxDNS.TransportRegistry, resolver *xrayResolve
 		})
 }
 
-func addResolvers(options *option.Options) {
-	if options.DNS != nil && len(options.DNS.Servers) > 0 {
-		return
-	}
+func addResolvers(options *option.Options, viaXray bool) {
 	if options.DNS == nil {
 		options.DNS = &option.DNSOptions{}
 	}
-	options.DNS.Servers = append(options.DNS.Servers,
-		option.DNSServerOptions{Type: xrayDNSType, Tag: xrayDNSTag, Options: &resolverOptions{}},
-		option.DNSServerOptions{Type: systemDNSType, Tag: systemDNSTag, Options: &resolverOptions{}},
-	)
-	if options.DNS.Final == "" {
+	ownServers := len(options.DNS.Servers) > 0
+	known := make(map[string]bool, len(options.DNS.Servers)+2)
+	for i := range options.DNS.Servers {
+		server := &options.DNS.Servers[i]
+		if runtime.GOOS == "android" && (server.Type == "local" || server.Type == "dhcp") {
+			server.Type = systemDNSType
+			server.Options = &resolverOptions{}
+		}
+		known[server.Tag] = true
+	}
+	if !known[xrayDNSTag] {
+		options.DNS.Servers = append(options.DNS.Servers, option.DNSServerOptions{Type: xrayDNSType, Tag: xrayDNSTag, Options: &resolverOptions{}})
+		known[xrayDNSTag] = true
+	}
+	if !known[systemDNSTag] {
+		options.DNS.Servers = append(options.DNS.Servers, option.DNSServerOptions{Type: systemDNSType, Tag: systemDNSTag, Options: &resolverOptions{}})
+		known[systemDNSTag] = true
+	}
+	if options.DNS.Final == "" && !ownServers || options.DNS.Final != "" && !known[options.DNS.Final] {
 		options.DNS.Final = xrayDNSTag
 	}
 	if options.Route == nil {
 		options.Route = &option.RouteOptions{}
 	}
-	if options.Route.DefaultDomainResolver == nil {
-		options.Route.DefaultDomainResolver = &option.DomainResolveOptions{Server: systemDNSTag}
+	options.Route.DefaultDomainResolver = resolvable(options.Route.DefaultDomainResolver, known, systemDNSTag)
+	fallback := options.Route.DefaultDomainResolver.Server
+
+	dialers := make(map[string]bool, len(options.Outbounds)+len(options.Endpoints))
+	for _, outbound := range options.Outbounds {
+		dialers[outbound.Tag] = true
+	}
+	for _, endpoint := range options.Endpoints {
+		dialers[endpoint.Tag] = true
+	}
+	for i := range options.DNS.Servers {
+		if dialer := dialerOptionsOf(options.DNS.Servers[i].Options); dialer != nil && (dialer.Detour == "" || !dialers[dialer.Detour]) {
+			if viaXray {
+				dialer.Detour = xrayDialerTag
+			} else {
+				dialer.Detour = ""
+			}
+		}
+	}
+	for i := range options.Outbounds {
+		fixDomainResolver(dialerOptionsOf(options.Outbounds[i].Options), known, fallback)
 	}
 	for i := range options.Endpoints {
-		setDomainResolver(options.Endpoints[i].Options, systemDNSTag)
+		dialer := dialerOptionsOf(options.Endpoints[i].Options)
+		fixDomainResolver(dialer, known, fallback)
+		if dialer != nil && dialer.DomainResolver == nil {
+			dialer.DomainResolver = &option.DomainResolveOptions{Server: systemDNSTag}
+		}
 	}
 }
 
-func setDomainResolver(options any, tag string) bool {
-	value := reflect.ValueOf(options)
-	if !value.IsValid() || value.Kind() != reflect.Pointer || value.IsNil() {
-		return false
+func resolvable(resolver *option.DomainResolveOptions, known map[string]bool, fallback string) *option.DomainResolveOptions {
+	if resolver == nil {
+		return &option.DomainResolveOptions{Server: fallback}
 	}
-	dialer := findDialerOptions(value.Elem(), 0)
-	if !dialer.IsValid() {
-		return false
+	if resolver.Server != "" && known[resolver.Server] {
+		return resolver
 	}
-	field := dialer.FieldByName("DomainResolver")
-	if !field.CanSet() || !field.IsNil() {
-		return false
+	fixed := *resolver
+	fixed.Server = fallback
+	return &fixed
+}
+
+func fixDomainResolver(dialer *option.DialerOptions, known map[string]bool, fallback string) {
+	if dialer == nil {
+		return
 	}
-	field.Set(reflect.ValueOf(&option.DomainResolveOptions{Server: tag}))
-	return true
+	if dialer.DomainResolver != nil && dialer.DomainResolver.Server != "" && !known[dialer.DomainResolver.Server] {
+		dialer.DomainResolver = resolvable(dialer.DomainResolver, known, fallback)
+	}
+	legacy := dialer.DomainStrategy
+	if dialer.Detour == xrayDialerTag && legacy != option.DomainStrategy(C.DomainStrategyAsIS) &&
+		(dialer.DomainResolver == nil || dialer.DomainResolver.Server == "") {
+		dialer.DomainResolver = &option.DomainResolveOptions{Server: fallback, Strategy: legacy}
+	}
 }

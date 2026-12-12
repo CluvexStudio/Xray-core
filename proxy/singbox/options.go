@@ -109,7 +109,7 @@ func prepareOptions(ctx context.Context, config *Config) (option.Options, string
 		})
 	}
 
-	addResolvers(&options)
+	addResolvers(&options, config.ViaXray)
 
 	if options.Log == nil {
 		options.Log = &option.LogOptions{Level: "warn"}
@@ -177,6 +177,18 @@ func setDetour(options any, tag string) bool {
 	}
 	detour.SetString(tag)
 	return true
+}
+
+func dialerOptionsOf(options any) *option.DialerOptions {
+	value := reflect.ValueOf(options)
+	if !value.IsValid() || value.Kind() != reflect.Pointer || value.IsNil() {
+		return nil
+	}
+	dialer := findDialerOptions(value.Elem(), 0)
+	if !dialer.IsValid() || !dialer.CanAddr() {
+		return nil
+	}
+	return dialer.Addr().Interface().(*option.DialerOptions)
 }
 
 // findDialerOptions looks for an embedded option.DialerOptions, following embedded structs only:

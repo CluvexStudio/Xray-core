@@ -1,0 +1,20 @@
+The clients in this folder were ported from other projects and changed in
+December 2026 to run as sing-box outbounds inside Xray-core. They keep the
+licences they came with, not the MPL-2.0 of the rest of this repository.
+
+sudoku, trusttunnel
+    https://github.com/shtorm-7/sing-box-extended
+    Copyright (C) 2022 by nekohasekai <contact-sagernet@sekai.icu>
+    GPL-3.0-or-later, see LICENSE
+
+shadowquic
+    https://github.com/MetaCubeX/mihomo
+    GPL-3.0, see LICENSE
+
+juicity
+    https://github.com/daeuniverse/outbound
+    AGPL-3.0, see juicity/LICENSE
+
+mieru
+    uses https://github.com/enfein/mieru
+    GPL-3.0, see LICENSE

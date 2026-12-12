@@ -14,6 +14,7 @@ import (
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/json"
 	"github.com/xtls/xray-core/common/errors"
+	"github.com/xtls/xray-core/proxy/singbox/extra"
 	"github.com/xtls/xray-core/transport/internet"
 )
 
@@ -29,6 +30,7 @@ const xrayDialerTag = "zed-xray-dialer"
 // be nil when the outbound is not asked to dial through Xray.
 func newBoxContext(xrayDialer internet.Dialer, resolver *xrayResolver) context.Context {
 	outboundRegistry := include.OutboundRegistry()
+	extra.Register(outboundRegistry)
 	sboutbound.Register[option.StubOptions](outboundRegistry, xrayDialerType,
 		func(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, _ option.StubOptions) (adapter.Outbound, error) {
 			if xrayDialer == nil {

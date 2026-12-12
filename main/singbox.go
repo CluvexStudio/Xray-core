@@ -14,6 +14,7 @@ import (
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/json"
 	"github.com/xtls/xray-core/main/commands/base"
+	"github.com/xtls/xray-core/proxy/singbox/extra"
 )
 
 // cmdSingbox runs a complete sing-box config on the sing-box engine linked into this binary, so a
@@ -74,7 +75,11 @@ func runSingbox() error {
 		}
 	}
 
-	ctx, cancel := context.WithCancel(include.Context(context.Background()))
+	outboundRegistry := include.OutboundRegistry()
+	extra.Register(outboundRegistry)
+	boxContext := box.Context(context.Background(), include.InboundRegistry(), outboundRegistry, include.EndpointRegistry(),
+		include.DNSTransportRegistry(), include.ServiceRegistry(), include.CertificateProviderRegistry())
+	ctx, cancel := context.WithCancel(boxContext)
 	defer cancel()
 	options, err := json.UnmarshalExtendedContext[option.Options](ctx, content)
 	if err != nil {

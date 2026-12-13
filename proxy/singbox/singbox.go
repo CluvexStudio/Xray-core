@@ -176,6 +176,7 @@ func (o *Outbound) start() error {
 			}
 		}
 		live.Add(1)
+		started.Store(o, struct{}{})
 	})
 	return o.startErr
 }
@@ -202,6 +203,7 @@ func (o *Outbound) Close() error {
 		o.routes = nil
 		o.direct = nil
 		live.Add(-1)
+		started.Delete(o)
 		return err
 	}
 	return nil

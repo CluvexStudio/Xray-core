@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"net/netip"
 	"strconv"
 	"strings"
 
@@ -215,6 +216,11 @@ func (c *WireGuardConfig) Build() (proto.Message, error) {
 
 	config.IsClient = c.IsClient
 	config.NoKernelTun = c.NoKernelTun
+	for _, s := range c.DNS {
+		if _, err := netip.ParseAddr(s); err != nil {
+			return nil, errors.New(`WireGuard: invalid "remoteDNS" `, s).Base(err)
+		}
+	}
 	config.DNS = c.DNS
 
 	// AmneziaWG: the nested "awg" object wins over the inline keys when both are present. Build()

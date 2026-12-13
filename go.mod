@@ -5,7 +5,7 @@ go 1.27
 require (
 	filippo.io/edwards25519 v1.2.0
 	github.com/amnezia-vpn/amneziawg-go/v3 v3.0.0-00010101000000-000000000000
-	github.com/apernet/quic-go v0.61.1-0.20260806010916-184d081eef3e
+	github.com/apernet/quic-go v0.65.1-0.20261109005002-2895f039137a
 	github.com/bufbuild/protocompile v0.14.1
 	github.com/enfein/mieru/v3 v3.40.0
 	github.com/ghodss/yaml v1.0.1-0.20220118164431-d8423dcdf344

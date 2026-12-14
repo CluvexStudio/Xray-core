@@ -86,6 +86,7 @@ type Instance struct {
 	pendingOptionalResolutions []resolution
 	running                    bool
 	resolveLock                sync.Mutex
+	peers                      internet.Peers
 
 	ctx context.Context
 }
@@ -229,13 +230,9 @@ func initInstanceWithConfig(config *Config, server *Instance) (bool, error) {
 		}
 	}
 
-	internet.InitSystemDialer(
-		server.GetFeature(dns.ClientType()).(dns.Client),
-		func() outbound.Manager {
-			obm, _ := server.GetFeature(outbound.ManagerType()).(outbound.Manager)
-			return obm
-		}(),
-	)
+	server.peers.DNS = server.GetFeature(dns.ClientType()).(dns.Client)
+	server.peers.Outbounds, _ = server.GetFeature(outbound.ManagerType()).(outbound.Manager)
+	internet.InitSystemDialer(server.peers.DNS, server.peers.Outbounds)
 
 	server.resolveLock.Lock()
 	if server.pendingResolutions != nil {

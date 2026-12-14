@@ -84,18 +84,52 @@ var (
 	obm       outbound.Manager
 )
 
-func LookupForIP(domain string, strategy DomainStrategy, localAddr net.Address) ([]net.IP, error) {
-	if dnsClient == nil {
+type Peers struct {
+	DNS       dns.Client
+	Outbounds outbound.Manager
+}
+
+type peersKey struct{}
+
+func ContextWithPeers(ctx context.Context, peers *Peers) context.Context {
+	if peers == nil || PeersFromContext(ctx) == peers {
+		return ctx
+	}
+	return context.WithValue(ctx, peersKey{}, peers)
+}
+
+func PeersFromContext(ctx context.Context) *Peers {
+	peers, _ := ctx.Value(peersKey{}).(*Peers)
+	return peers
+}
+
+func dnsClientOf(ctx context.Context) dns.Client {
+	if peers := PeersFromContext(ctx); peers != nil && peers.DNS != nil {
+		return peers.DNS
+	}
+	return dnsClient
+}
+
+func outboundManagerOf(ctx context.Context) outbound.Manager {
+	if peers := PeersFromContext(ctx); peers != nil && peers.Outbounds != nil {
+		return peers.Outbounds
+	}
+	return obm
+}
+
+func LookupForIP(ctx context.Context, domain string, strategy DomainStrategy, localAddr net.Address) ([]net.IP, error) {
+	client := dnsClientOf(ctx)
+	if client == nil {
 		return nil, errors.New("DNS client not initialized")
 	}
 
-	ips, _, err := dnsClient.LookupIP(domain, dns.IPOption{
+	ips, _, err := client.LookupIP(domain, dns.IPOption{
 		IPv4Enable: (localAddr == nil && strategy.PreferIP4()) || (localAddr != nil && localAddr.Family().IsIPv4() && (strategy.PreferIP4() || strategy.FallbackIP4())),
 		IPv6Enable: (localAddr == nil && strategy.PreferIP6()) || (localAddr != nil && localAddr.Family().IsIPv6() && (strategy.PreferIP6() || strategy.FallbackIP6())),
 	})
 	{ // Resolve fallback
 		if (len(ips) == 0 || err != nil) && strategy.HasFallback() && localAddr == nil {
-			ips, _, err = dnsClient.LookupIP(domain, dns.IPOption{
+			ips, _, err = client.LookupIP(domain, dns.IPOption{
 				IPv4Enable: strategy.FallbackIP4(),
 				IPv6Enable: strategy.FallbackIP6(),
 			})
@@ -253,7 +287,7 @@ func DialSystem(ctx context.Context, dest net.Destination, sockopt *SocketConfig
 		if outboundName == "freedom" && dest.Network == net.Network_UDP && origTargetAddr != nil && src == nil {
 			finalStrategy = finalStrategy.GetDynamicStrategy(origTargetAddr.Family())
 		}
-		ips, err := LookupForIP(dest.Address.Domain(), finalStrategy, src)
+		ips, err := LookupForIP(ctx, dest.Address.Domain(), finalStrategy, src)
 		if err != nil {
 			if sockopt.DomainStrategy.ForceIP() {
 				errors.LogErrorInner(ctx, err, "failed to resolve ip for: ", dest.Address.Domain())
@@ -269,10 +303,11 @@ func DialSystem(ctx context.Context, dest net.Destination, sockopt *SocketConfig
 	}
 
 	if len(sockopt.DialerProxy) > 0 {
-		if obm == nil {
+		manager := outboundManagerOf(ctx)
+		if manager == nil {
 			return nil, errors.New("there is no outbound manager for dialerProxy")
 		}
-		h := obm.GetHandler(sockopt.DialerProxy)
+		h := manager.GetHandler(sockopt.DialerProxy)
 		if h == nil {
 			return nil, errors.New("there is no outbound handler for dialerProxy")
 		}

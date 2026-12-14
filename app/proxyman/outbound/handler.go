@@ -65,6 +65,7 @@ type Handler struct {
 	udp443          string
 	uplinkCounter   stats.Counter
 	downlinkCounter stats.Counter
+	peers           *internet.Peers
 }
 
 // NewHandler creates a new Handler based on the given configuration.
@@ -75,6 +76,7 @@ func NewHandler(ctx context.Context, config *core.OutboundHandlerConfig) (outbou
 		tag:             config.Tag,
 		uplinkCounter:   uplinkCounter,
 		downlinkCounter: downlinkCounter,
+		peers:           internet.PeersFromContext(ctx),
 	}
 
 	if config.SenderSettings != nil {
@@ -184,7 +186,7 @@ func (h *Handler) Dispatch(ctx context.Context, link *transport.Link) {
 		if ob.Target.Network == net.Network_UDP && ob.OriginalTarget.Address != nil {
 			strategy = strategy.GetDynamicStrategy(ob.OriginalTarget.Address.Family())
 		}
-		ips, err := internet.LookupForIP(ob.Target.Address.Domain(), strategy, nil)
+		ips, err := internet.LookupForIP(internet.ContextWithPeers(ctx, h.peers), ob.Target.Address.Domain(), strategy, nil)
 		if err != nil {
 			errors.LogInfoInner(ctx, err, "failed to resolve ip for target ", ob.Target.Address.Domain())
 			if h.senderSettings.TargetStrategy.ForceIP() {
@@ -278,7 +280,7 @@ func (h *Handler) ProcessLink(ctx context.Context, link *transport.Link) error {
 		if ob.Target.Network == net.Network_UDP && ob.OriginalTarget.Address != nil {
 			strategy = strategy.GetDynamicStrategy(ob.OriginalTarget.Address.Family())
 		}
-		ips, err := internet.LookupForIP(ob.Target.Address.Domain(), strategy, nil)
+		ips, err := internet.LookupForIP(internet.ContextWithPeers(ctx, h.peers), ob.Target.Address.Domain(), strategy, nil)
 		if err != nil {
 			if h.senderSettings.TargetStrategy.ForceIP() {
 				return errors.New("failed to resolve ip for target ", ob.Target.Address.Domain()).Base(err)
@@ -311,7 +313,7 @@ func (h *Handler) Dial(ctx context.Context, dest net.Destination) (stat.Connecti
 		h.SetOutboundGateway(ctx, ob)
 	}
 
-	conn, err := internet.Dial(ctx, dest, h.streamSettings)
+	conn, err := internet.Dial(internet.ContextWithPeers(ctx, h.peers), dest, h.streamSettings)
 	conn = h.getStatCouterConnection(conn)
 	return conn, err
 }
